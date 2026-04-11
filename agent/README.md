@@ -6,7 +6,8 @@
 
 | 文件 | 内容 |
 |------|------|
-| [STRATEGY.md](STRATEGY.md) | 亡灵契约师完整策略：卡牌评价、连击公式、地图规划、遗物评价 |
+| [STRATEGY.md](STRATEGY.md) | 亡灵契约师完整策略：连击公式、地图规划、Boss 攻略、遗物评价 |
+| [CARDS.md](CARDS.md) | 卡牌图鉴：全部亡灵契约师卡牌的效果、数值、评级与实战理解 |
 | [HTTP_API_NOTES.md](HTTP_API_NOTES.md) | HTTP Bridge API 交互经验：请求格式、状态结构、常见陷阱 |
 | [GAME_LOG.md](GAME_LOG.md) | 实战对局记录与复盘：时间线、牌组变化、失败原因分析 |
 

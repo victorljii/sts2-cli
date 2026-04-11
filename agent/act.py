@@ -28,8 +28,23 @@ def show(d):
     if dec == "combat_play":
         print(f'E:{d.get("energy")} Blk:{p.get("block",0)}')
         for i, x in enumerate(d.get("enemies", [])):
-            it = x.get("intent", {}) or {}
-            istr = f' [{it.get("type","?")}' + (f' {it["damage"]}dmg' if it.get("damage") else "") + (f' {it["block"]}blk' if it.get("block") else "") + "]"
+            intents = x.get("intents") or []
+            if intents:
+                parts = []
+                for it in intents:
+                    part = it.get("type", "?")
+                    if it.get("damage") is not None:
+                        hits = it.get("hits")
+                        if hits and hits > 1:
+                            part += f' {it["damage"]}x{hits}dmg'
+                        else:
+                            part += f' {it["damage"]}dmg'
+                    if it.get("block") is not None:
+                        part += f' {it["block"]}blk'
+                    parts.append(part)
+                istr = " [" + ", ".join(parts) + "]"
+            else:
+                istr = " [?]"
             print(f'  E{i}: {x["name"]} {x["hp"]}/{x["max_hp"]}{istr}')
         for i, c in enumerate(d.get("hand", [])):
             st = c.get("stats") or {}
