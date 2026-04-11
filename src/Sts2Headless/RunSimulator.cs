@@ -24,6 +24,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Unlocks;
@@ -1924,13 +1925,20 @@ public class RunSimulator
 
         var hand = pcs?.Hand?.Cards?.Select((c, i) =>
         {
-            // Extract actual stat values from DynamicVars
             var stats = new Dictionary<string, object?>();
             try
             {
                 foreach (var dv in c.DynamicVars.Values)
                 {
-                    stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue;
+                    if (dv is CalculatedVar cv)
+                    {
+                        try { stats[dv.Name.ToLowerInvariant()] = (int)cv.Calculate(null); }
+                        catch { stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; }
+                    }
+                    else
+                    {
+                        stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue;
+                    }
                 }
             }
             catch { }
