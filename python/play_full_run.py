@@ -10,7 +10,39 @@ import random
 import os
 from game_log import GameLogger
 
-DOTNET = os.path.expanduser("~/.dotnet-arm64/dotnet")
+
+def _find_dotnet():
+    """Find .NET SDK binary."""
+    candidates = [
+        os.path.expanduser("~/.dotnet-arm64/dotnet"),
+        os.path.expanduser("~/.dotnet/dotnet"),
+        "dotnet",
+    ]
+    for p in candidates:
+        try:
+            r = subprocess.run([p, "--version"], capture_output=True, text=True, timeout=5)
+            if r.returncode == 0:
+                return p
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+    return None
+
+
+def _find_game_dir():
+    """Auto-detect Slay the Spire 2 game data directory."""
+    candidates = [
+        os.path.expanduser("~/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app/Contents/Resources/data_sts2_macos_arm64"),
+        os.path.expanduser("~/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app/Contents/Resources/data_sts2_macos_x86_64"),
+        os.path.expanduser("~/.steam/steam/steamapps/common/Slay the Spire 2"),
+        os.path.expanduser("~/.local/share/Steam/steamapps/common/Slay the Spire 2"),
+    ]
+    for path in candidates:
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+DOTNET = _find_dotnet()
 PROJECT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                        "src", "Sts2Headless", "Sts2Headless.csproj")
 
@@ -18,6 +50,13 @@ PROJECT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 def play_run(seed: str, character: str = "Ironclad", verbose: bool = True, log: bool = True):
     """Play a complete run and return the result."""
     logger = GameLogger(character, seed, enabled=log)
+    step = 0
+    proc = None
+    env = os.environ.copy()
+    game_dir = _find_game_dir()
+    if game_dir:
+        env.setdefault("STS2_GAME_DIR", game_dir)
+
     proc = subprocess.Popen(
         [DOTNET, "run", "--no-build", "--project", PROJECT],
         stdin=subprocess.PIPE,
@@ -25,6 +64,7 @@ def play_run(seed: str, character: str = "Ironclad", verbose: bool = True, log: 
         stderr=subprocess.PIPE if not verbose else None,
         text=True,
         bufsize=1,
+        env=env,
     )
 
     def read_json_line() -> dict:
@@ -251,18 +291,26 @@ def play_run(seed: str, character: str = "Ironclad", verbose: bool = True, log: 
         if logger.path:
             print(f"  [log] Saved to {logger.path}")
         try:
-            proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
-            proc.stdin.flush()
+            if proc and proc.stdin:
+                proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
+                proc.stdin.flush()
         except:
             pass
         try:
-            proc.terminate()
-            proc.wait(timeout=5)
+            if proc:
+                proc.terminate()
+                proc.wait(timeout=5)
         except:
-            proc.kill()
+            if proc:
+                proc.kill()
 
 
 def main():
+    if not DOTNET:
+        print("❌ .NET SDK not found.")
+        print("   Install .NET 9+ from https://dotnet.microsoft.com/download")
+        sys.exit(1)
+
     num_runs = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     character = sys.argv[2] if len(sys.argv) > 2 else "Ironclad"
 

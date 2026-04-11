@@ -42,9 +42,7 @@
       <HintPath>..\..\lib\MonoMod.ILHelpers.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="0Harmony">
-      <HintPath>..\..\lib\0Harmony.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
+    <!-- Harmony 2.4.2 via NuGet: supports .NET 10 (game's bundled 0Harmony.dll does not) -->
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
   </ItemGroup>
 </Project>

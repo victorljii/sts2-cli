@@ -194,6 +194,7 @@ public class RunSimulator
     private readonly ManualResetEventSlim _turnStarted = new(false);
     private readonly ManualResetEventSlim _combatEnded = new(false);
     private static readonly LocLookup _loc = new();
+    private static bool _patchesActive;
     private bool _eventOptionChosen;
     private int _lastEventOptionCount;
 
@@ -1039,6 +1040,39 @@ public class RunSimulator
                     YieldPatches.SuppressYield = false;
                 }
             }
+
+            // LAST RESORT: If patches are not active and still stuck, try to force-advance
+            // by cancelling everything and pumping aggressively on ThreadPool
+            if (!_patchesActive && CombatManager.Instance.IsInProgress &&
+                !CombatManager.Instance.IsPlayPhase && !player.Creature.IsDead)
+            {
+                Log("LAST RESORT: Patches not active, attempting ThreadPool force-advance...");
+                try
+                {
+                    RunManager.Instance.ActionExecutor.Cancel();
+                    _syncCtx.Pump();
+
+                    // Run a long pump cycle on ThreadPool to drain any stuck continuations
+                    var forceTask = Task.Run(() =>
+                    {
+                        for (int i = 0; i < 1000; i++)
+                        {
+                            _syncCtx.Pump();
+                            Thread.Sleep(5);
+                            if (CombatManager.Instance.IsPlayPhase || !CombatManager.Instance.IsInProgress)
+                                break;
+                        }
+                    });
+                    forceTask.Wait(TimeSpan.FromSeconds(10));
+                    _syncCtx.Pump();
+
+                    if (CombatManager.Instance.IsPlayPhase)
+                        Log("LAST RESORT SUCCEEDED — play phase resumed");
+                    else
+                        Log($"LAST RESORT FAILED — combat irrecoverably stuck. PatchesActive={_patchesActive}");
+                }
+                catch (Exception ex) { Log($"Last resort error: {ex.Message}"); }
+            }
         }
 
         return DetectDecisionPoint();
@@ -1695,15 +1729,56 @@ public class RunSimulator
             {
                 return DetectPostCombatState(player, combatRoom);
             }
-            // Fallback: brief wait
-            for (int i = 0; i < 20; i++)
+            // Fallback: extended wait with aggressive recovery
+            // BUG-FIX: Previous code waited only 100ms then returned broken CombatPlayState
+            // with all-zero card piles. Now we wait longer and return error if truly stuck.
+            SpinWaitForCombatStable();
+
+            if (CombatManager.Instance.IsPlayPhase)
+                return CombatPlayState(player);
+            if (!CombatManager.Instance.IsInProgress || (player.Creature != null && player.Creature.IsDead))
+                return DetectPostCombatState(player, combatRoom);
+
+            // Still stuck — attempt one more aggressive recovery with SuppressYield
+            Log("Combat stuck in DetectDecisionPoint (not play phase after SpinWait). Attempting SuppressYield recovery...");
+            YieldPatches.SuppressYield = true;
+            try
             {
-                _syncCtx.Pump();
-                Thread.Sleep(5);
-                if (CombatManager.Instance.IsPlayPhase) return CombatPlayState(player);
-                if (!CombatManager.Instance.IsInProgress) return DetectPostCombatState(player, combatRoom);
+                for (int i = 0; i < 200; i++)
+                {
+                    _syncCtx.Pump();
+                    Thread.Sleep(10);
+                    if (CombatManager.Instance.IsPlayPhase || !CombatManager.Instance.IsInProgress)
+                        break;
+                }
             }
-            return CombatPlayState(player);
+            finally { YieldPatches.SuppressYield = false; }
+
+            if (CombatManager.Instance.IsPlayPhase)
+                return CombatPlayState(player);
+            if (!CombatManager.Instance.IsInProgress || (player.Creature != null && player.Creature.IsDead))
+                return DetectPostCombatState(player, combatRoom);
+
+            // Truly stuck — return diagnostic state instead of broken combat_play
+            var stuckInfo = CombatManager.Instance.DebugOnlyGetState();
+            var pcsStuck = player.PlayerCombatState;
+            Log($"Combat DEADLOCKED: Round={stuckInfo?.RoundNumber}, " +
+                $"IsPlayPhase={CombatManager.Instance.IsPlayPhase}, " +
+                $"IsInProgress={CombatManager.Instance.IsInProgress}, " +
+                $"ActionExecutor.IsRunning={RunManager.Instance.ActionExecutor.IsRunning}, " +
+                $"Hand={pcsStuck?.Hand?.Cards?.Count ?? -1}, " +
+                $"Draw={pcsStuck?.DrawPile?.Cards?.Count ?? -1}, " +
+                $"Discard={pcsStuck?.DiscardPile?.Cards?.Count ?? -1}, " +
+                $"PatchesActive={_patchesActive}");
+
+            // Return a combat_play state but with a stuck indicator so callers know
+            var stuckState = CombatPlayState(player);
+            stuckState["stuck"] = true;
+            stuckState["stuck_reason"] = "Enemy turn processing deadlocked. " +
+                (_patchesActive ? "Patches active but still stuck." :
+                "CRITICAL: Harmony patches failed (Task.Yield/Cmd.Wait not patched). " +
+                "Fix: ensure .NET 9 runtime is installed, or rebuild with matching Harmony version.");
+            return stuckState;
         }
 
         // Event room
@@ -2475,6 +2550,21 @@ public class RunSimulator
 
     #region Helpers
 
+    private void SpinWaitForCombatStable()
+    {
+        // Aggressively pump sync context and wait for combat to enter a stable state
+        // (play phase or combat ended). Much longer than the original 100ms wait.
+        int totalMs = _patchesActive ? 500 : 5000;
+        int intervalMs = 5;
+        for (int i = 0; i < totalMs / intervalMs; i++)
+        {
+            _syncCtx.Pump();
+            Thread.Sleep(intervalMs);
+            if (CombatManager.Instance.IsPlayPhase || !CombatManager.Instance.IsInProgress)
+                return;
+        }
+    }
+
     private void WaitForActionExecutor()
     {
         try
@@ -2501,20 +2591,6 @@ public class RunSimulator
         catch (Exception ex)
         {
             Log($"WaitForActionExecutor exception: {ex.Message}");
-        }
-    }
-
-    private void SpinWaitForCombatStable()
-    {
-        int maxIterations = 200;
-        for (int i = 0; i < maxIterations; i++)
-        {
-            _syncCtx.Pump();
-            if (!CombatManager.Instance.IsInProgress) return;
-            if (CombatManager.Instance.IsPlayPhase) return;
-            WaitForActionExecutor();
-            if (CombatManager.Instance.IsPlayPhase || !CombatManager.Instance.IsInProgress) return;
-            Thread.Sleep(5);
         }
     }
 
@@ -2677,13 +2753,27 @@ public class RunSimulator
 
         // Install the Task.Yield patch but keep SuppressYield=false by default.
         // SuppressYield is toggled to true only during EndTurn to prevent boss fight deadlocks.
-        PatchTaskYield();
+        bool yieldPatched = PatchTaskYield();
 
         // Patch Cmd.Wait to be a no-op in headless mode.
         // Cmd.Wait(duration) is used for UI animations (e.g., PreviewCardPileAdd during
         // Vantom's Dismember move adding Wounds). In headless mode, these never complete
         // because there's no Godot scene tree, causing the ActionExecutor to deadlock.
-        PatchCmdWait();
+        bool waitPatched = PatchCmdWait();
+
+        _patchesActive = yieldPatched && waitPatched;
+        if (!_patchesActive)
+        {
+            Console.Error.WriteLine("[CRITICAL] ============================================================");
+            Console.Error.WriteLine("[CRITICAL] Harmony patches FAILED — boss fights WILL deadlock!");
+            Console.Error.WriteLine("[CRITICAL] This usually means the .NET runtime version is incompatible");
+            Console.Error.WriteLine("[CRITICAL] with the bundled 0Harmony.dll.");
+            Console.Error.WriteLine("[CRITICAL] Fix: install .NET 9 SDK/runtime, or update Harmony.");
+            Console.Error.WriteLine($"[CRITICAL] Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
+            Console.Error.WriteLine("[CRITICAL] ============================================================");
+        }
+
+        PatchVfxAndAssets();
 
         // Initialize localization system (needed for events, cards, etc.)
         InitLocManager();
@@ -2732,7 +2822,52 @@ public class RunSimulator
         };
     }
 
-    private static void PatchCmdWait()
+    private static void PatchVfxAndAssets()
+    {
+        try
+        {
+            var harmony = new Harmony("sts2headless.vfx");
+            var asm = typeof(CombatManager).Assembly;
+            var skipPrefix = new HarmonyMethod(typeof(VfxPatches).GetMethod(
+                nameof(VfxPatches.SkipVfxPrefix),
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public));
+
+            Type[] types;
+            try { types = asm.GetTypes(); }
+            catch (System.Reflection.ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t != null).ToArray()!;
+            }
+
+            int count = 0;
+            foreach (var type in types)
+            {
+                if (type?.Namespace == null) continue;
+                if (!type.Namespace.Contains(".Vfx")) continue;
+
+                foreach (var method in type.GetMethods(
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly))
+                {
+                    if (method.IsSpecialName || method.IsGenericMethod || method.IsAbstract) continue;
+                    try
+                    {
+                        harmony.Patch(method, skipPrefix);
+                        count++;
+                    }
+                    catch { }
+                }
+            }
+
+            Console.Error.WriteLine($"[INFO] VFX: patched {count} methods in Vfx namespace (all no-op in headless)");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[WARN] PatchVfxAndAssets: {ex.Message}");
+        }
+    }
+
+    private static bool PatchCmdWait()
     {
         try
         {
@@ -2796,15 +2931,18 @@ public class RunSimulator
             else
             {
                 Console.Error.WriteLine("[WARN] Could not find MegaCrit.Sts2.Core.Commands.Cmd type");
+                return false;
             }
+            return true;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[WARN] Failed to patch Cmd.Wait: {ex.Message}");
+            return false;
         }
     }
 
-    private static void PatchTaskYield()
+    private static bool PatchTaskYield()
     {
         try
         {
@@ -2826,13 +2964,16 @@ public class RunSimulator
                     {
                         harmony.Patch(getter, new HarmonyMethod(prefix));
                         Console.Error.WriteLine("[INFO] Patched Task.Yield() to be synchronous");
+                        return true;
                     }
                 }
             }
+            return false;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[WARN] Failed to patch Task.Yield: {ex.Message}");
+            return false;
         }
     }
 
@@ -2946,9 +3087,13 @@ public class RunSimulator
         }
     }
 
+    internal static class VfxPatches
+    {
+        public static bool SkipVfxPrefix() => false;
+    }
+
     internal static class YieldPatches
     {
-        // Only suppress Task.Yield() when this flag is set (during end_turn processing)
         public static volatile bool SuppressYield;
 
         public static bool IsCompletedPrefix(ref bool __result)
@@ -2958,14 +3103,13 @@ public class RunSimulator
                 __result = true;
                 return false;
             }
-            return true; // Let normal Yield behavior run
+            return true;
         }
 
-        /// <summary>Harmony prefix: make Cmd.Wait() return completed task immediately (no-op in headless).</summary>
         public static bool CmdWaitPrefix(ref Task __result)
         {
             __result = Task.CompletedTask;
-            return false; // Skip original method
+            return false;
         }
     }
 

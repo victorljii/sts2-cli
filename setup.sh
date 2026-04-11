@@ -123,6 +123,7 @@ cat > "$PATCH_DIR/Patcher.csproj" << 'PROJ'
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
@@ -211,7 +212,7 @@ CSHARP
 
 REPO_DIR="$(pwd)"
 cd "$PATCH_DIR"
-$DOTNET run -- "$REPO_DIR/lib/sts2.dll" 2>&1
+DOTNET_ROLL_FORWARD=LatestMajor $DOTNET run -- "$REPO_DIR/lib/sts2.dll" 2>&1
 cd "$REPO_DIR"
 rm -rf "$PATCH_DIR"
 

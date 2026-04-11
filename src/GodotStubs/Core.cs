@@ -178,7 +178,13 @@ public static class ProjectSettings
 public static class ResourceLoader
 {
     public enum CacheMode { Reuse, Replace, Ignore }
-    public static T? Load<T>(string path, string? typeHint = null, CacheMode cacheMode = CacheMode.Reuse) where T : class => null;
+    public static T? Load<T>(string path, string? typeHint = null, CacheMode cacheMode = CacheMode.Reuse) where T : class
+    {
+        if (typeof(T) == typeof(PackedScene))
+            return (T)(object)new PackedScene();
+        try { return System.Activator.CreateInstance<T>(); }
+        catch { return null; }
+    }
     public static bool Exists(string path) => false;
     public static bool Exists(string path, string typeHint) => false;
 }

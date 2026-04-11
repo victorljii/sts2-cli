@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -12,6 +13,7 @@ class Program
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     static void Main(string[] args)
@@ -28,15 +30,31 @@ class Program
         };
 
         // Set up assembly resolution to find game DLLs
-        var libDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "lib");
-        if (!Directory.Exists(libDir))
-            libDir = Path.Combine(AppContext.BaseDirectory, "lib");
+        var candidateLibDirs = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "lib"),
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "lib"),
+            Path.Combine(AppContext.BaseDirectory, "lib"),
+            Path.Combine(Directory.GetCurrentDirectory(), "lib"),
+        }
+            .Select(Path.GetFullPath)
+            .Distinct()
+            .ToList();
+
+        var libDir = candidateLibDirs.FirstOrDefault(Directory.Exists) ?? candidateLibDirs[0];
 
         AssemblyLoadContext.Default.Resolving += (ctx, name) =>
         {
             var path = Path.Combine(libDir, name.Name + ".dll");
             if (File.Exists(path))
                 return ctx.LoadFromAssemblyPath(Path.GetFullPath(path));
+
+            foreach (var extraLibDir in candidateLibDirs)
+            {
+                path = Path.Combine(extraLibDir, name.Name + ".dll");
+                if (File.Exists(path))
+                    return ctx.LoadFromAssemblyPath(Path.GetFullPath(path));
+            }
 
             // Also check game directory (via STS2_GAME_DIR env var)
             var gameDir = Environment.GetEnvironmentVariable("STS2_GAME_DIR") ?? "";
