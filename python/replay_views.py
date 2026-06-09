@@ -432,9 +432,11 @@ def _format_intents(intents: list) -> Text:
     return t
 
 
-def _stat_text(stats: dict) -> Text:
+def _stat_text(stats: dict | None) -> Text:
     t = Text()
     parts = []
+    if not stats:
+        return t
     if "damage" in stats:
         parts.append(("伤害", str(stats["damage"]), "red"))
     if "calculateddamage" in stats:

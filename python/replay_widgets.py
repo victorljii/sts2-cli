@@ -189,8 +189,10 @@ class NavBar(Static):
         self.update(t)
 
 
-def _format_card_stats(stats: dict) -> str:
+def _format_card_stats(stats: dict | None) -> str:
     parts = []
+    if not stats:
+        return ""
     if "damage" in stats:
         parts.append(f"伤={stats['damage']}")
     if "calculateddamage" in stats:

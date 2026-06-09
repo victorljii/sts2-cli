@@ -1,0 +1,10 @@
+{
+  "TaskId": 5,
+  "RootDir": "/Users/victorljli/PycharmProjects/sts2-cli",
+  "ScmType": "git",
+  "EnableSCC": false,
+  "Tools": [],
+  "CheckerSet": [],
+  "WhitePaths": [],
+  "BlackPaths": []
+}
