@@ -30,13 +30,13 @@ STS2_GAME_DIR="$HOME/Library/Application Support/Steam/steamapps/common/Slay the
 
 ## 2. 开始新游戏
 
-```bash
-# 创建 session（可选角色：Ironclad / Silent / Defect / Regent / Necrobinder）
-curl -s -X POST http://localhost:9090/api/v1/sessions \
-  -H 'Content-Type: application/json' \
-  -d '{"character":"Necrobinder"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['session_id'])"
+一键创建 session 并开局（可选角色：Ironclad / Silent / Defect / Regent / Necrobinder）：
 
-# 查看初始状态
+```bash
+python3 agent/act.py new Necrobinder        # 角色
+python3 agent/act.py new Necrobinder 10 zh  # 角色 渐进难度 语言
+
+# 查看当前状态
 python3 agent/act.py s
 ```
 
@@ -58,6 +58,7 @@ curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/load" \
 
 | 命令 | 用法 | 场景 |
 |------|------|------|
+| `new` | `act.py new <角色> [渐进] [语言]` | 创建 session 并开局（一键） |
 | `s` | `act.py s` | 查看当前状态 |
 | `map` | `act.py map` | 查看完整地图 |
 | `node` | `act.py node <col> <row>` | 选择地图节点 |
@@ -74,6 +75,7 @@ curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/load" \
 | `leave` | `act.py leave` | 离开房间 |
 | `remove` | `act.py remove` | 商店移除卡牌 |
 | `a` | `act.py a '{"action":"...","args":{...}}'` | 发送原始 action JSON |
+| `del` | `act.py del [存档路径]` | 停止当前 session（可选先存档） |
 
 **关键注意**：每次出牌后卡牌 index 会重排，必须看最新输出的 index。
 

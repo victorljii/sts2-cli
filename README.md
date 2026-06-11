@@ -101,10 +101,29 @@ curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/run" \
 
 Characters: `Ironclad`, `Silent`, `Defect`, `Regent`, `Necrobinder`.
 
-### 3. Drive / test the bridge from the CLI
+### 3. Drive / test the bridge with `agent/act.py`
 
-`agent/act.py` auto-discovers the active session via `/health`, so no session id is
-needed. Two ways to use it:
+`agent/act.py` is the companion CLI for the bridge. It auto-discovers the active
+session via `/health`, so you never pass a session id. It also replaces the raw curl
+calls above — `new` creates the session and starts the run in one step.
+
+Invocation: `python3 agent/act.py <command> [args...]`.
+
+#### Session lifecycle
+
+```bash
+python3 agent/act.py new Necrobinder        # 1. create session + start run (replaces step 2)
+python3 agent/act.py new Silent 10 en       #    optional: character ascension lang
+python3 agent/act.py s                       # 2. play — see command table below
+# ...
+python3 agent/act.py del                     # 3. stop the current session
+python3 agent/act.py del saves/final.json    #    ...or stop and save a checkpoint first
+```
+
+Only one run needs to be active at a time; `act.py` always targets the running session
+reported by `/health`.
+
+#### Two ways to drive a run
 
 **One-shot commands** (one HTTP call per invocation):
 
@@ -124,11 +143,13 @@ python3 agent/act.py repl
 
 ```
 STS2 HTTP 交互模式 — 输入 help 查看命令, 回车查看状态, q 退出
-sts2> s            # view state
-sts2> play 0 1     # play card 0 at enemy 1
-sts2> end          # end turn
-sts2> help         # command cheatsheet
-sts2> q            # quit
+sts2> new Necrobinder   # start a run (if none active)
+sts2> s                 # view state
+sts2> play 0 1          # play card 0 at enemy 1
+sts2> end               # end turn
+sts2> help              # command cheatsheet
+sts2> del               # stop the session
+sts2> q                 # leave the REPL (session keeps running unless you del it)
 ```
 
 > After every card you play, hand indices are renumbered — always look at the latest
@@ -138,6 +159,7 @@ sts2> q            # quit
 
 | Command | Usage | Purpose |
 |---------|-------|---------|
+| `new` | `new <character> [ascension] [lang]` | Create a session and start a run |
 | `s` | `s` | Show current state |
 | `map` | `map` | Show full map |
 | `node` | `node <col> <row>` | Select a map node |
@@ -154,6 +176,10 @@ sts2> q            # quit
 | `leave` | `leave` | Leave the room |
 | `remove` | `remove` | Remove a card (shop) |
 | `a` | `a '{"action":"...","args":{...}}'` | Send a raw action JSON |
+| `del` | `del [save_path]` | Stop the current session (optionally save first) |
+
+> `del` ends the session on the bridge. In the REPL, `q`/`quit`/`exit` only leaves the
+> REPL — the session keeps running until you `del` it (or stop the bridge).
 
 ## HTTP API
 
