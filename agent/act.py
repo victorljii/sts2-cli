@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Minimal STS2 HTTP bridge helper — view state or send action."""
-import sys, json, urllib.request
+"""Minimal STS2 HTTP bridge helper — view state, send action, or run an interactive REPL."""
+import sys, json, shlex, urllib.request, urllib.error
 
 BASE = "http://localhost:9090/api/v1/sessions"
 SID = None
 
 def find_sid():
-    r = urllib.request.urlopen("http://localhost:9090/api/v1/health")
+    try:
+        r = urllib.request.urlopen("http://localhost:9090/api/v1/health")
+    except OSError:
+        return None
     d = json.loads(r.read())
     sids = list(d.get("sessions", {}).keys())
     return sids[0] if sids else None
@@ -76,12 +79,7 @@ def show(d):
     else:
         print(json.dumps(d, ensure_ascii=False, indent=2)[:1500])
 
-if __name__ == "__main__":
-    SID = find_sid()
-    if not SID:
-        print("No active session"); sys.exit(1)
-
-    args = sys.argv[1:]
+def dispatch(args):
     if not args or args[0] == "s":
         show(api("GET", "/state"))
     elif args[0] == "map":
@@ -137,3 +135,56 @@ if __name__ == "__main__":
         show(api("POST", "/action", {"action":"remove_card"}))
     else:
         print(f"Unknown command: {args[0]}")
+
+
+REPL_HELP = """命令速查 (回车=查看状态, q/quit=退出, help=本帮助):
+  s                查看当前状态        map              查看地图
+  node <col> <row> 选择地图节点         play <ci> [ti]   出牌(攻击牌带目标)
+  end              结束回合            opt <idx>        事件/休息站选项
+  pick <idx>       选卡牌奖励          skip             跳过卡牌奖励
+  sel <idx>        选择卡牌            skipsel          跳过选择
+  bundle <idx>     选卡包              potion <pi> [ti] 使用药水
+  proceed          继续/确认           leave            离开房间
+  remove           商店移除卡牌         a '{json}'       发送原始 action"""
+
+
+def repl():
+    global SID
+    print("STS2 HTTP 交互模式 — 输入 help 查看命令, 回车查看状态, q 退出")
+    try:
+        show(api("GET", "/state"))
+    except Exception as e:
+        print(f"(无法获取初始状态: {e})")
+    while True:
+        try:
+            line = input("sts2> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if line in ("q", "quit", "exit"):
+            break
+        if line in ("help", "h", "?"):
+            print(REPL_HELP)
+            continue
+        if SID is None:
+            SID = find_sid()
+            if SID is None:
+                print("No active session"); continue
+        try:
+            dispatch(shlex.split(line) if line else [])
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")
+            print(f"HTTP {e.code}: {body[:300]}")
+        except Exception as e:
+            print(f"error: {e}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    SID = find_sid()
+    if args and args[0] == "repl":
+        repl()
+        sys.exit(0)
+    if not SID:
+        print("No active session"); sys.exit(1)
+    dispatch(args)

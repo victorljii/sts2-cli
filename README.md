@@ -1,213 +1,210 @@
 # sts2-cli
 
-<details open>
-<summary><b>English</b></summary>
+Run **Slay the Spire 2** headless and drive it programmatically — all damage, card
+effects, enemy AI, relics and RNG come from the real game engine, identical to the
+retail game. Everything is unlocked: all characters, cards, relics, potions and
+ascension levels.
 
-A CLI for Slay the Spire 2.
+This repo started as a fork of an upstream CLI project but has since diverged
+substantially. It is now centered on a **Go HTTP bridge** that wraps the C# headless
+engine as a RESTful API, plus a small **Python CLI (`agent/act.py`)** for driving and
+testing the bridge by hand or from an agent/LLM.
 
-Runs the real game engine headless in your terminal — all damage, card effects, enemy AI, relics, and RNG are identical to the actual game. Everything is unlocked from the start: all characters, cards, relics, potions, and ascension levels — no timeline progression required.
-
-![demo](docs/demo_en.gif)
-
-## Setup
-
-Requirements:
-- [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) on Steam
-- [.NET 9+ SDK](https://dotnet.microsoft.com/download)
-- Python 3.9+
-
-```bash
-git clone https://github.com/wuhao21/sts2-cli.git
-cd sts2-cli
-./setup.sh      # copies DLLs from Steam → IL patches → builds
-```
-
-Or just run `python3 python/play.py` — it auto-detects and sets up on first run.
-
-## Play
-
-```bash
-python3 python/play.py                        # interactive (Chinese)
-python3 python/play.py --lang en              # interactive (English)
-python3 python/play.py --ascension 10         # Ascension 10
-python3 python/play.py --character Silent      # play as Silent
-```
-
-Type `help` in-game:
-
-```
-  help     — show help
-  map      — show map
-  deck     — show deck
-  potions  — show potions
-  relics   — show relics
-  quit     — quit
-
-  Map:     enter path number (0, 1, 2)
-  Combat:  card index / e (end turn) / p0 (use potion)
-  Reward:  card index / s (skip)
-  Rest:    option index
-  Event:   option index / leave
-  Shop:    c0 (card) / r0 (relic) / p0 (potion) / rm (remove) / leave
-```
-
-## JSON Protocol
-
-For programmatic control (AI agents, RL, etc.), communicate via stdin/stdout JSON:
-
-```bash
-dotnet run --project src/Sts2Headless/Sts2Headless.csproj
-```
-
-```json
-{"cmd": "start_run", "character": "Ironclad", "seed": "test", "ascension": 0}
-{"cmd": "action", "action": "play_card", "args": {"card_index": 0, "target_index": 0}}
-{"cmd": "action", "action": "end_turn"}
-{"cmd": "action", "action": "select_map_node", "args": {"col": 3, "row": 1}}
-{"cmd": "action", "action": "skip_card_reward"}
-{"cmd": "quit"}
-```
-
-Each command returns a JSON decision point (`map_select` / `combat_play` / `card_reward` / `rest_site` / `event_choice` / `shop` / `game_over`). All names are in English.
-
-## Game Logs
-
-Every run is automatically logged to `logs/` as a JSONL file (one JSON per line), recording each game state and action with timestamps. Logs older than 7 days are cleaned up automatically.
-
-```bash
-python3 python/play.py --no-log    # disable logging
-```
-
-**When filing a bug report, please attach the relevant log file from `logs/`** — it contains the full step-by-step game state needed to reproduce the issue.
-
-## Supported Characters
-
-| Character | Status |
-|---|---|
-| Ironclad | Fully playable |
-| Silent | Fully playable |
-| Defect | Fully playable |
-| Necrobinder | Fully playable |
-| Regent | Fully playable |
+> The legacy interactive player under `python/` is being phased out and is intentionally
+> not documented here.
 
 ## Architecture
 
 ```
-Your code (Python / JS / LLM)
-    │  JSON stdin/stdout
-    ▼
-src/Sts2Headless (C#)
-    │  RunSimulator.cs
-    ▼
-sts2.dll (game engine, IL patched)
-  + src/GodotStubs (replaces GodotSharp.dll)
-  + Harmony patches (localization)
+agent/act.py (CLI / REPL)  or  any HTTP client
+        │  HTTP  (REST, port 9090 by convention)
+        ▼
+http/  ── Go HTTP bridge ──────────────┐
+        • session management            │  spawns & manages
+        • auto-save / crash recovery    │  stdin/stdout JSON
+        • command logging (JSONL)       ▼
+                              src/Sts2Headless (C#)
+                                  │  RunSimulator.cs
+                                  ▼
+                              sts2.dll (game engine, IL patched)
+                                + src/GodotStubs (replaces GodotSharp.dll)
+                                + Harmony patches (localization)
 ```
 
-</details>
+The bridge is a pure HTTP server. To interact with it from a terminal, use the
+companion CLI `agent/act.py` (one-shot commands or an interactive REPL).
 
-<details>
-<summary><b>中文</b></summary>
+## Requirements
 
-杀戮尖塔2的命令行版本。
+- [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) on Steam (the engine DLLs are copied from your install)
+- [.NET SDK](https://dotnet.microsoft.com/download) (`dotnet` on `PATH`; .NET 10 supported)
+- Go 1.22+
+- Python 3.9+ (only for the `act.py` CLI; uses the standard library, no extra deps)
 
-在终端里运行真实游戏引擎 — 所有伤害计算、卡牌效果、敌人AI、遗物触发、随机数都和真实游戏一致。所有内容从一开始就全部解锁：全角色、全卡牌、全遗物、全药水、全渐进难度等级，无需时间线进度。
-
-![demo](docs/demo_zh.gif)
-
-## 安装
-
-需要：
-- [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) (Steam)
-- [.NET 9+ SDK](https://dotnet.microsoft.com/download)
-- Python 3.9+
+## Setup
 
 ```bash
-git clone https://github.com/wuhao21/sts2-cli.git
+git clone <this-repo>
 cd sts2-cli
-./setup.sh      # 从 Steam 复制 DLL → IL patch → 编译
+./setup.sh      # copies DLLs from Steam → IL patches → builds the C# engine
 ```
 
-或者直接运行 `python3 python/play.py`，首次会自动完成 setup。
-
-## 玩
+If you change the C# engine code, rebuild it:
 
 ```bash
-python3 python/play.py                        # 中文交互模式
-python3 python/play.py --lang en              # English
-python3 python/play.py --ascension 10         # 渐进难度 10
-python3 python/play.py --character Silent      # 选择静默猎手
+~/.dotnet-arm64/dotnet build src/Sts2Headless/Sts2Headless.csproj
 ```
 
-游戏内输入 `help` 查看所有命令：
+## Quick Start
 
-```
-  help     — 帮助
-  map      — 显示地图
-  deck     — 查看牌组
-  potions  — 查看药水
-  relics   — 查看遗物
-  quit     — 退出
+### 1. Start the HTTP bridge
 
-  地图:    输入编号 (0, 1, 2)
-  战斗:    输入卡牌编号 / e 结束回合 / p0 使用药水
-  奖励:    输入卡牌编号 / s 跳过
-  休息:    输入选项编号
-  事件:    输入选项编号 / leave 离开
-  商店:    c0 买卡 / r0 买遗物 / p0 买药水 / rm 移除 / leave 离开
-```
-
-## 角色支持
-
-| 角色 | 状态 |
-|---|---|
-| 铁甲战士 (Ironclad) | 完全可玩 |
-| 静默猎手 (Silent) | 完全可玩 |
-| 故障机器人 (Defect) | 完全可玩 |
-| 亡灵契约师 (Necrobinder) | 完全可玩 |
-| 储君 (Regent) | 完全可玩 |
-
-## JSON 协议
-
-除了交互模式，也可以通过 stdin/stdout JSON 协议编程控制（写 AI agent、RL 训练等）：
+The bridge needs `STS2_GAME_DIR` (the game's data directory). The default port is
+`10086`, but the CLI (`act.py`) talks to `9090`, so start it on `9090`:
 
 ```bash
-dotnet run --project src/Sts2Headless/Sts2Headless.csproj
+cd http
+STS2_BRIDGE_PORT=9090 \
+STS2_GAME_DIR="$HOME/Library/Application Support/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.app/Contents/Resources/data_sts2_macos_arm64" \
+  go run .
 ```
 
-```json
-{"cmd": "start_run", "character": "Ironclad", "seed": "test", "ascension": 0}
-{"cmd": "action", "action": "play_card", "args": {"card_index": 0, "target_index": 0}}
-{"cmd": "action", "action": "end_turn"}
-{"cmd": "action", "action": "select_map_node", "args": {"col": 3, "row": 1}}
-{"cmd": "action", "action": "skip_card_reward"}
-{"cmd": "quit"}
-```
-
-每个命令返回一个 JSON decision point（`map_select` / `combat_play` / `card_reward` / `rest_site` / `event_choice` / `shop` / `game_over`），所有名称为英文。
-
-## 游戏日志
-
-每局游戏会自动记录到 `logs/` 目录下的 JSONL 文件中，包含每一步的游戏状态和操作，附带时间戳。超过 7 天的旧日志会自动清理。
+Check it is up:
 
 ```bash
-python3 python/play.py --no-log    # 关闭日志
+curl -s http://localhost:9090/api/v1/health
 ```
 
-**提交 bug 报告时，请附上 `logs/` 中对应的日志文件** — 它包含了复现问题所需的完整游戏步骤。
+#### Environment variables
 
-## 架构
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `STS2_GAME_DIR` | (required) | Game data directory (DLLs + content) |
+| `STS2_BRIDGE_PORT` | `10086` | HTTP port (use `9090` for the `act.py` CLI) |
+| `STS2_COMMAND_TIMEOUT` | `30s` | Per-command timeout (Go duration format) |
+
+### 2. Create a session and start a run
+
+A run is two steps: create a session, then start the run with a character.
+
+```bash
+# Create a session → returns {"session_id": "...", "status": "created"}
+SID=$(curl -s -X POST http://localhost:9090/api/v1/sessions \
+  -H 'Content-Type: application/json' -d '{}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['session_id'])")
+
+# Start the run (character required; ascension/seed/lang optional)
+curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/run" \
+  -H 'Content-Type: application/json' \
+  -d '{"character":"Necrobinder","ascension":0,"lang":"zh"}'
+```
+
+Characters: `Ironclad`, `Silent`, `Defect`, `Regent`, `Necrobinder`.
+
+### 3. Drive / test the bridge from the CLI
+
+`agent/act.py` auto-discovers the active session via `/health`, so no session id is
+needed. Two ways to use it:
+
+**One-shot commands** (one HTTP call per invocation):
+
+```bash
+python3 agent/act.py s              # show current state
+python3 agent/act.py map            # show the map
+python3 agent/act.py node 3 0       # pick map node (col, row)
+python3 agent/act.py play 0 1       # play hand card 0 at enemy 1
+python3 agent/act.py end            # end turn
+```
+
+**Interactive REPL** (recommended for manual testing):
+
+```bash
+python3 agent/act.py repl
+```
 
 ```
-你的代码 (Python / JS / LLM)
-    │  JSON stdin/stdout
-    ▼
-src/Sts2Headless (C#)
-    │  RunSimulator.cs
-    ▼
-sts2.dll (游戏引擎, IL patched)
-  + src/GodotStubs (替代 GodotSharp.dll)
-  + Harmony patches (本地化)
+STS2 HTTP 交互模式 — 输入 help 查看命令, 回车查看状态, q 退出
+sts2> s            # view state
+sts2> play 0 1     # play card 0 at enemy 1
+sts2> end          # end turn
+sts2> help         # command cheatsheet
+sts2> q            # quit
 ```
 
-</details>
+> After every card you play, hand indices are renumbered — always look at the latest
+> output before sending the next command.
+
+#### `act.py` command reference
+
+| Command | Usage | Purpose |
+|---------|-------|---------|
+| `s` | `s` | Show current state |
+| `map` | `map` | Show full map |
+| `node` | `node <col> <row>` | Select a map node |
+| `play` | `play <card_idx> [target_idx]` | Play a hand card (attacks need a target) |
+| `end` | `end` | End turn |
+| `opt` | `opt <idx>` | Event / rest-site option |
+| `pick` | `pick <idx>` | Pick a card reward |
+| `skip` | `skip` | Skip the card reward |
+| `sel` | `sel <idx>` | Select cards (e.g. Seance) |
+| `skipsel` | `skipsel` | Skip a selection |
+| `bundle` | `bundle <idx>` | Select a card bundle |
+| `potion` | `potion <idx> [target]` | Use a potion |
+| `proceed` | `proceed` | Continue / confirm |
+| `leave` | `leave` | Leave the room |
+| `remove` | `remove` | Remove a card (shop) |
+| `a` | `a '{"action":"...","args":{...}}'` | Send a raw action JSON |
+
+## HTTP API
+
+The full endpoint list, action catalog, response shapes and error codes live in
+**[`http/README.md`](http/README.md)**. Endpoints (all under `/api/v1`):
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/health` | Health check + active sessions |
+| POST | `/sessions` | Create a session |
+| DELETE | `/sessions/{id}` | Destroy a session (`?save_path=` to save first) |
+| POST | `/sessions/{id}/run` | Start a run |
+| GET | `/sessions/{id}/state` | Current decision point / game state |
+| POST | `/sessions/{id}/action` | Execute an action |
+| GET | `/sessions/{id}/map` | Map graph |
+| POST | `/sessions/{id}/save` | Save a checkpoint |
+| POST | `/sessions/{id}/load` | Load a checkpoint |
+| GET | `/sessions/{id}/history` | Command history (JSONL) |
+
+## Supported characters
+
+| Character | Status |
+|-----------|--------|
+| Ironclad | Fully playable |
+| Silent | Fully playable |
+| Defect | Fully playable |
+| Regent | Fully playable |
+| Necrobinder | Fully playable |
+
+## Project layout
+
+```
+http/                 Go HTTP bridge (see http/README.md)
+  ├── main.go           entry point
+  ├── config/           configuration + env vars
+  ├── engine/           C# subprocess management
+  ├── session/          session lifecycle + auto-save
+  ├── handler/          HTTP routes + endpoints
+  ├── model/            request/response/game data types
+  ├── history/          command log (JSONL)
+  └── middleware/        logging + panic recovery
+agent/                CLI + agent assets
+  ├── act.py            HTTP CLI (one-shot + REPL)
+  ├── HTTP_API_NOTES.md interaction gotchas
+  └── *.md              strategy / card notes
+src/Sts2Headless/     C# headless engine (JSON over stdin/stdout)
+src/GodotStubs/       no-op replacement for GodotSharp.dll
+localization_eng/     English game data
+localization_zhs/     Chinese game data
+```
+
+## License
+
+See [LICENSE](LICENSE).

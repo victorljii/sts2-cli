@@ -54,7 +54,7 @@ curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/load" \
 
 ## 3. act.py 命令速查
 
-交互工具 `python3 agent/act.py <cmd> [args...]`，自动发现活跃 session：
+交互工具 `python3 agent/act.py <cmd> [args...]`，自动发现活跃 session。也可用 `python3 agent/act.py repl` 进入交互式 REPL（回车看状态、`help` 看命令、`q` 退出），命令与下表一致：
 
 | 命令 | 用法 | 场景 |
 |------|------|------|

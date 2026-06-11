@@ -7,7 +7,7 @@ obj/
 .vs/
 .idea/
 *.DotSettings
-/python/__pycache__/
+**/__pycache__/
 *.pyc
 .DS_Store
 .obsidian/
@@ -15,4 +15,10 @@ logs/
 .env
 saves/
 
+# Go bridge build artifact (build with `go build`/`go run`, do not commit)
+http/sts2-bridge
+
 .codecc/
+.claude/
+
+docs/superpowers/
