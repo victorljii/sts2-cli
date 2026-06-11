@@ -10,8 +10,9 @@ substantially. It is now centered on a **Go HTTP bridge** that wraps the C# head
 engine as a RESTful API, plus a small **Python CLI (`agent/act.py`)** for driving and
 testing the bridge by hand or from an agent/LLM.
 
-> The legacy interactive player under `python/` is being phased out and is intentionally
-> not documented here.
+> The legacy interactive player (`python/play.py`) is being phased out and is not
+> documented here. The replay viewer (`python/replay.py`, see [Logs & replay](#logs--replay))
+> is the exception — it reads the bridge's own logs.
 
 ## Architecture
 
@@ -181,6 +182,50 @@ sts2> q                 # leave the REPL (session keeps running unless you del i
 > `del` ends the session on the bridge. In the REPL, `q`/`quit`/`exit` only leaves the
 > REPL — the session keeps running until you `del` it (or stop the bridge).
 
+## Logs & replay
+
+Every session is logged automatically. The bridge writes one JSONL file per session
+under `logs/`:
+
+```
+logs/<session_id>/<session_id>_<timestamp>.jsonl
+```
+
+Each line is one step — the command that was sent, the full response/game state, the
+decision type and how long it took:
+
+```json
+{"step":1,"timestamp":"2026-06-11T17:26:23Z","command":{"cmd":"start_run","character":"Necrobinder"},"response":{...},"response_type":"decision","decision":"event_choice","elapsed_ms":2800}
+```
+
+You can also query recent steps from a running session via the API:
+
+```bash
+curl -s "http://localhost:9090/api/v1/sessions/$SID/history?limit=10"
+```
+
+### Replaying a run in the terminal
+
+`python/replay.py` is a TUI that steps through a session log frame by frame — showing
+HP / block / energy deltas, enemies, map, rewards and more.
+
+```bash
+pip install -r requirements.txt    # textual + rich (one-time)
+
+# Pick a log file from logs/<session_id>/ and open it
+python3 python/replay.py logs/d6974a9f510e9e27/d6974a9f510e9e27_20260611_172623.jsonl
+```
+
+Navigation keys:
+
+| Key | Action | Key | Action |
+|-----|--------|-----|--------|
+| `→` / `l` | next step | `←` / `h` | previous step |
+| `↓` / `j` | next floor | `↑` / `k` | previous floor |
+| `]` | next round | `[` | previous round |
+| `g` | go to step | `Home` / `End` | first / last step |
+| `q` | quit | | |
+
 ## HTTP API
 
 The full endpoint list, action catalog, response shapes and error codes live in
@@ -225,6 +270,7 @@ agent/                CLI + agent assets
   ├── act.py            HTTP CLI (one-shot + REPL)
   ├── HTTP_API_NOTES.md interaction gotchas
   └── *.md              strategy / card notes
+python/replay.py      TUI to replay a session log (logs/<id>/*.jsonl)
 src/Sts2Headless/     C# headless engine (JSON over stdin/stdout)
 src/GodotStubs/       no-op replacement for GodotSharp.dll
 localization_eng/     English game data
