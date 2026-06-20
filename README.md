@@ -1,5 +1,7 @@
 # sts2-cli
 
+English | [简体中文](README.zh-CN.md)
+
 Run **Slay the Spire 2** headless and drive it programmatically — all damage, card
 effects, enemy AI, relics and RNG come from the real game engine, identical to the
 retail game. Everything is unlocked: all characters, cards, relics, potions and
@@ -10,9 +12,9 @@ substantially. It is now centered on a **Go HTTP bridge** that wraps the C# head
 engine as a RESTful API, plus a small **Python CLI (`agent/act.py`)** for driving and
 testing the bridge by hand or from an agent/LLM.
 
-> The legacy interactive player (`python/play.py`) is being phased out and is not
-> documented here. The replay viewer (`python/replay.py`, see [Logs & replay](#logs--replay))
-> is the exception — it reads the bridge's own logs.
+> The legacy interactive player has been removed. The only Python kept is the bridge CLI
+> (`agent/act.py`) and the replay viewer (`python/replay.py`, see
+> [Logs & replay](#logs--replay)), which reads the bridge's own logs.
 
 ## Architecture
 
@@ -84,36 +86,45 @@ curl -s http://localhost:9090/api/v1/health
 | `STS2_BRIDGE_PORT` | `10086` | HTTP port (use `9090` for the `act.py` CLI) |
 | `STS2_COMMAND_TIMEOUT` | `30s` | Per-command timeout (Go duration format) |
 
-### 2. Create a session and start a run
+### 2. Start playing (recommended)
 
-A run is two steps: create a session, then start the run with a character.
+Once the bridge is up, **the easiest way is to use the [skill](skills/play-sts2/SKILL.md)**.
+The strategy it uses lives in the `agent/` directory (currently Necrobinder only, reaching
+up to the act 1 boss).
+
+To drive it yourself, start a run with one CLI command (no manual session creation):
 
 ```bash
-# Create a session → returns {"session_id": "...", "status": "created"}
-SID=$(curl -s -X POST http://localhost:9090/api/v1/sessions \
-  -H 'Content-Type: application/json' -d '{}' \
-  | python3 -c "import sys,json; print(json.load(sys.stdin)['session_id'])")
-
-# Start the run (character required; ascension/seed/lang optional)
-curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/run" \
-  -H 'Content-Type: application/json' \
-  -d '{"character":"Necrobinder","ascension":0,"lang":"zh"}'
+python3 agent/act.py new Necrobinder        # create a session + start a run in one step
 ```
 
-Characters: `Ironclad`, `Silent`, `Defect`, `Regent`, `Necrobinder`.
+Characters: `Ironclad`, `Silent`, `Defect`, `Regent`, `Necrobinder`. Full command reference below.
+
+> **Calling the HTTP API by hand (for debugging)**: you don't need this to play — it's
+> mainly for debugging or integration. Under the hood a run is two steps: create a
+> session to get a `session_id`, then start the run with a character.
+>
+> ```bash
+> SID=$(curl -s -X POST http://localhost:9090/api/v1/sessions \
+>   -H 'Content-Type: application/json' -d '{}' \
+>   | python3 -c "import sys,json; print(json.load(sys.stdin)['session_id'])")
+> curl -s -X POST "http://localhost:9090/api/v1/sessions/$SID/run" \
+>   -H 'Content-Type: application/json' \
+>   -d '{"character":"Necrobinder","ascension":0,"lang":"zh"}'
+> ```
 
 ### 3. Drive / test the bridge with `agent/act.py`
 
 `agent/act.py` is the companion CLI for the bridge. It auto-discovers the active
-session via `/health`, so you never pass a session id. It also replaces the raw curl
-calls above — `new` creates the session and starts the run in one step.
+session via `/health`, so you never pass a session id; `new` creates the session and
+starts the run in one step, with no manual curl.
 
 Invocation: `python3 agent/act.py <command> [args...]`.
 
 #### Session lifecycle
 
 ```bash
-python3 agent/act.py new Necrobinder        # 1. create session + start run (replaces step 2)
+python3 agent/act.py new Necrobinder        # 1. create session + start run
 python3 agent/act.py new Silent 10 en       #    optional: character ascension lang
 python3 agent/act.py s                       # 2. play — see command table below
 # ...
@@ -181,6 +192,35 @@ sts2> q                 # leave the REPL (session keeps running unless you del i
 
 > `del` ends the session on the bridge. In the REPL, `q`/`quit`/`exit` only leaves the
 > REPL — the session keeps running until you `del` it (or stop the bridge).
+
+## Letting an AI agent play (Cursor skill)
+
+This repo ships a [Cursor](https://cursor.com) Agent Skill at
+[`skills/play-sts2/`](skills/play-sts2/SKILL.md) that teaches the agent to
+play through the HTTP bridge using `agent/act.py`. With it, you can just tell Cursor
+"play Slay the Spire 2" and it will drive the run for you.
+
+How to use it:
+
+1. **Start the bridge on port 9090** (see [Quick Start](#1-start-the-http-bridge)). The
+   skill assumes `http://localhost:9090`.
+2. **Ask Cursor to play**, e.g. *"start a new STS2 run as Necrobinder and play it"*. The
+   skill activates automatically (it triggers on STS2 gameplay requests) and the agent:
+   - creates a run with `python3 agent/act.py new <character>`,
+   - reads state with `act.py s` / `map`, makes decisions, and acts with
+     `play` / `end` / `node` / `pick` / `opt` / ...,
+   - follows the bundled strategy (combo math, map routing, boss tactics).
+
+What the skill contains:
+
+- the `act.py` command cheatsheet and decision-point reference,
+- a per-turn checklist and boss quick-reference (Necrobinder-focused),
+- pointers to the strategy/card notes under `agent/` (`STRATEGY.md`, `CARDS.md`,
+  `HTTP_API_NOTES.md`, `GAME_LOG.md`).
+
+You can edit `SKILL.md` to change strategy or add characters; Cursor picks up the changes
+on the next run. (This is a Cursor-specific feature — without Cursor you can still drive
+the bridge manually with `act.py`.)
 
 ## Logs & replay
 
