@@ -20,5 +20,6 @@ http/sts2-bridge
 
 .codecc/
 .claude/
+.cursor/
 
 docs/superpowers/
